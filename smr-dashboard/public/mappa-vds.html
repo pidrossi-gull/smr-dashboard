@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMR Rovereto — Mappa Videosorveglianza Urbana</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Outfit',system-ui,sans-serif;background:#06090F;color:#EFF3F8}
+#map{width:100%;height:100vh}
+.header{position:fixed;top:0;left:0;right:0;z-index:1000;background:linear-gradient(135deg,#1C2B4A,#0C1219);padding:10px 16px;border-bottom:1px solid #1A2535;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.header h1{font-size:15px;font-weight:800;color:#EFF3F8}
+.header .sub{font-size:9px;font-weight:800;letter-spacing:2.5px;color:#2E8BF7;text-transform:uppercase}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters select,.filters input{background:#1A2740;color:#EFF3F8;border:1px solid #243347;border-radius:6px;padding:5px 10px;font-size:11px;font-family:'Outfit',sans-serif;outline:none}
+.stats{display:flex;gap:12px;align-items:center}
+.stat-pill{background:#111B27;border:1px solid #1A2535;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700}
+.stat-pill span{color:#2E8BF7}
+.leaflet-popup-content-wrapper{background:#ffffff!important;color:#1a1a1a!important;border:1px solid #ddd!important;border-radius:12px!important;box-shadow:0 8px 32px rgba(0,0,0,0.15)!important}
+.leaflet-popup-tip{background:#ffffff!important}
+.leaflet-popup-content{margin:12px 16px!important;font-family:'Outfit',sans-serif!important;min-width:240px}
+.popup-title{font-size:14px;font-weight:800;margin-bottom:8px;color:#1a1a1a}
+.popup-id{font-size:10px;color:#2E8BF7;font-weight:700;margin-bottom:6px}
+.popup-row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;font-size:11px}
+.popup-row:last-child{border:none}
+.popup-label{color:#666;font-weight:600}
+.popup-value{color:#333;text-align:right;max-width:160px}
+.popup-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700}
+.badge-fissa{background:rgba(46,139,247,0.15);color:#2E8BF7}
+.badge-dome{background:rgba(0,196,140,0.15);color:#00C48C}
+.badge-multi{background:rgba(255,176,32,0.15);color:#FFB020}
+.badge-lpr{background:rgba(255,77,79,0.15);color:#FF4D4F}
+.badge-lte{background:rgba(255,122,47,0.15);color:#FF7A2F}
+.badge-fo{background:rgba(0,196,140,0.15);color:#00C48C}
+.badge-radio{background:rgba(255,176,32,0.15);color:#FFB020}
+.legend{position:fixed;bottom:20px;left:16px;z-index:1000;background:#ffffffee;border:1px solid #ddd;border-radius:10px;padding:12px 16px;backdrop-filter:blur(8px)}
+.legend-title{font-size:11px;font-weight:700;color:#666;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px}
+.legend-item{display:flex;align-items:center;gap:8px;font-size:11px;color:#333;margin-bottom:4px}
+.legend-dot{width:12px;height:12px;border-radius:50%}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <div class="sub">SMR · Società Multiservizi Rovereto</div>
+    <h1>📹 Mappa Videosorveglianza Urbana</h1>
+  </div>
+  <div class="filters">
+    <select id="filterTipo" onchange="applyFilters()">
+      <option value="all">Tutti i tipi</option>
+      <option value="Tlc Fissa">📷 Fissa</option>
+      <option value="Tlc DOME">🔄 DOME</option>
+      <option value="Tlc Multisensor">👁 Multisensor</option>
+      <option value="Lettura targhe">🚗 Lettura targhe</option>
+    </select>
+    <select id="filterConn" onchange="applyFilters()">
+      <option value="all">Connettività</option>
+      <option value="F.O">🟢 Fibra Ottica</option>
+      <option value="LTE">🟠 LTE</option>
+      <option value="RADIO">🟡 Radio</option>
+    </select>
+    <input id="searchBox" type="text" placeholder="Cerca nome, posizione..." oninput="applyFilters()">
+  </div>
+  <div class="stats">
+    <div class="stat-pill"><span id="countVisible">94</span> / 94 telecamere</div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<div class="legend">
+  <div class="legend-title">Legenda</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2E8BF7"></div>Fissa</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#00C48C"></div>DOME</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#FFB020"></div>Multisensor</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#FF4D4F"></div>Lettura Targhe</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#8899AB"></div>Altro</div>
+</div>
+
+<script>
+const CAMERAS=[
+{id:1,lat:45.886558,lng:11.045415,nome:"Entrata Municipio",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2012",pos:"Esterno su portone ingresso",alim:"Da quadro Palazzo Pretorio",quadro:"Rack Palazzo Pretorio"},
+{id:2,lat:45.886776,lng:11.045441,nome:"Palazzo Comoro PTZ",tipo:"Tlc DOME",modello:"Siqura Dome HSD820H1-EP HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno - angolo via della Terra",alim:"Da quadro Palazzo Comoro",quadro:"Rack Palazzo Comoro"},
+{id:3,lat:45.886781,lng:11.045551,nome:"Piazza Podestà",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno - angolo vs muro",alim:"Da quadro Palazzo Comoro",quadro:"Rack Palazzo Comoro"},
+{id:4,lat:45.890822,lng:11.040678,nome:"Urban Center da C.so Rosmini",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2018",pos:"Esterno lato C.so Rosmini",alim:"Da sala Kennedy",quadro:"Rack sala Kennedy piano terra"},
+{id:5,lat:45.890441,lng:11.040712,nome:"Urban Center da Garibaldi",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2018",pos:"Esterno lato via Garibaldi",alim:"Da sala Kennedy",quadro:"Rack sala Kennedy piano terra"},
+{id:6,lat:45.886872,lng:11.05539,nome:"Via Cartiera",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2018",pos:"Ingresso parcheggio",alim:"Da locale tecnico uffici",quadro:"Rack locale tecnico uffici"},
+{id:7,lat:45.88989,lng:11.038874,nome:"Museo Civico Parcheggio",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno lato Dx",alim:"Da museo civico",quadro:"Rack sala server museo"},
+{id:8,lat:45.889894,lng:11.038531,nome:"Museo Civico S.Caterina",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno lato Sx",alim:"Da museo civico",quadro:"Rack sala server museo"},
+{id:9,lat:45.890147,lng:11.03895,nome:"Vicolo Parolari 1",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k 8Mpx",conn:"F.O Comune",anno:"2024",pos:"Vicolo Parolari",alim:"Da museo civico",quadro:"Rack sala server museo"},
+{id:15,lat:45.886998,lng:11.044458,nome:"Palazzo Sichart",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno lato ingresso",alim:"Da quadro locale tecnico",quadro:"Rack locale tecnico Palazzo Sichart"},
+{id:16,lat:45.886999,lng:11.044422,nome:"Palazzo Sichart PTZ",tipo:"Tlc DOME",modello:"Siqura Dome HSD820H1-EP HD 1920x1080",conn:"F.O Comune",anno:"2013",pos:"Esterno lato parcheggio",alim:"Da quadro locale tecnico",quadro:"Rack locale tecnico Palazzo Sichart"},
+{id:17,lat:45.907267,lng:11.039856,nome:"Viale Trento Nord S.Ilario",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2025",pos:"Sant'Ilario",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:18,lat:45.900644,lng:11.036227,nome:"Stadio Quercia PTZ",tipo:"Tlc DOME",modello:"Avigilon 4.0C-H5A-IRPTZ",conn:"RADIO TNDIGIT",anno:"2025",pos:"Stadio Quercia parcheggio",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:19,lat:45.890964,lng:11.035169,nome:"Ple Orsi lato C.so Rosmini",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Piazzale Orsi",alim:"Da contatore dedicato",quadro:"Quadro Via Sighele"},
+{id:20,lat:45.89084,lng:11.034323,nome:"Ple Orsi lato Stazione",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Piazzale Orsi",alim:"Da utenza sottopasso",quadro:"Rack locale tecnico sottopasso"},
+{id:22,lat:45.872317,lng:11.020183,nome:"SS240 zona industriale",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2025",pos:"SS240 zona industriale",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:23,lat:45.861867,lng:11.001875,nome:"Rotatoria Mori stazione",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"RADIO TNDIGIT",anno:"2023",pos:"Statale SS240",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:24,lat:45.883842,lng:11.021166,nome:"Piazza Manifattura",tipo:"Tlc Fissa",modello:"Siqura BC820M1IR HD 1920x1080",conn:"F.O ex Manifattura",anno:"2012",pos:"Piazza Manifattura",alim:"PoE Cisco portineria",quadro:"Patch panel sala CED"},
+{id:25,lat:45.886478,lng:11.044715,nome:"Via Calcinari",tipo:"Tlc DOME",modello:"Siqura Dome HSD820H1-EP",conn:"F.O Comune",anno:"2022",pos:"Via Calcinari retro Municipio",alim:"Da quadro locale tecnico",quadro:"Rack piano interrato Municipio"},
+{id:26,lat:45.884278,lng:11.036333,nome:"Piscina PTZ",tipo:"Tlc DOME",modello:"Avigilon 4.0C-H5A-IRPTZ",conn:"RADIO TNDIGIT",anno:"2025",pos:"Centro Natatorio Leno 2001",alim:"Da quadro Centro natatorio",quadro:"Centro natatorio"},
+{id:27,lat:45.890997,lng:11.04325,nome:"Piazza Rosmini 1",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2022",pos:"Piazza Rosmini",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:28,lat:45.890969,lng:11.043206,nome:"Piazza Rosmini 2",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2022",pos:"Piazza Rosmini",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:29,lat:45.891019,lng:11.041586,nome:"Largo Posta - Poste",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2022",pos:"Largo Posta",alim:"Da contatore dedicato",quadro:"Quadro angolo piazza Urban City"},
+{id:30,lat:45.891,lng:11.040394,nome:"Piazza Urban City",tipo:"Tlc DOME",modello:"Avigilon 4.0C-H5A-IRPTZ 4Mpx",conn:"F.O Comune",anno:"2022",pos:"Piazza Urban City",alim:"Da contatore dedicato",quadro:"Quadro angolo piazza Urban City"},
+{id:31,lat:45.890994,lng:11.040114,nome:"Urban City Paoli-Fontana",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2023",pos:"Incrocio Via Paoli-Via Fontana",alim:"Da contatore dedicato",quadro:"Quadro angolo piazza Urban City"},
+{id:32,lat:45.891411,lng:11.041072,nome:"Urban City Fontana",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2022",pos:"Urban City Fontana",alim:"Da contatore dedicato",quadro:"Quadro via Rossaro"},
+{id:33,lat:45.889992,lng:11.040497,nome:"Via Dante-Garibaldi",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2022",pos:"Intersezione Via Dante-Via Garibaldi",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:34,lat:45.887319,lng:11.040453,nome:"Setaioli-Cavour-Dante",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2022",pos:"Intersezione Via Dante-Via Setaioli",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:35,lat:45.893833,lng:11.043661,nome:"C.Bettini - Vle Trento",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2022",pos:"Corso Bettini",alim:"Da quadro locale tecnico",quadro:"Locale tecnico vicino stamperia"},
+{id:36,lat:45.894011,lng:11.043658,nome:"C.Bettini - P.zza Rosmini",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2022",pos:"Corso Bettini",alim:"Da quadro locale tecnico",quadro:"Locale tecnico vicino stamperia"},
+{id:37,lat:45.884289,lng:11.041169,nome:"Parco S.Maria ovest",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2022",pos:"Parco Nikolajewka",alim:"Da quadro Lungo Leno sx",quadro:"Quadro su palo IP"},
+{id:38,lat:45.884647,lng:11.040883,nome:"Parco S.Maria multi 2",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Parco Nikolajewka",alim:"Da quadro Lungo Leno sx",quadro:"Quadro su palo IP"},
+{id:39,lat:45.884298,lng:11.041218,nome:"Parco S.Maria DOME",tipo:"Tlc DOME",modello:"Avigilon 4.0C-H5A-IRPTZ 4Mpx",conn:"F.O Comune",anno:"2023",pos:"Parco Nikolajewka",alim:"Da quadro Lungo Leno sx",quadro:"Quadro su palo IP"},
+{id:40,lat:45.89179,lng:11.041506,nome:"Paganini/Rebora",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Incrocio Via Rossaro-Via Rebora",alim:"Da contatore dedicato",quadro:"Quadro via Rossaro"},
+{id:41,lat:45.891769,lng:11.041472,nome:"Paganini/Rebora DOME",tipo:"Tlc DOME",modello:"Avigilon 4.0C-H5A-IRPTZ 4Mpx",conn:"F.O Comune",anno:"2023",pos:"Incrocio Via Rossaro-Via Rebora",alim:"Da contatore dedicato",quadro:"Quadro via Rossaro"},
+{id:42,lat:45.892733,lng:11.037636,nome:"Via Manzoni incrocio",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Incrocio Via Manzoni-Via Montecorno",alim:"Da contatore dedicato",quadro:"Quadro Via Manzoni"},
+{id:43,lat:45.884242,lng:11.041878,nome:"Rotonda S.Maria",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2023",pos:"Incrocio S.Maria-Prima Armata-Benacense",alim:"Da contatore dedicato",quadro:"Quadro di fronte alla rotatoria"},
+{id:44,lat:45.885944,lng:11.042056,nome:"Lung.Leno sx - Ex Bimac",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2023",pos:"Via Lungo Leno sinistro",alim:"Da contatore dedicato",quadro:"Quadro nei pressi telecamera"},
+{id:45,lat:45.889189,lng:11.042214,nome:"Largo Foibe",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-270 3x4k",conn:"F.O Comune",anno:"2023",pos:"Incrocio Via Tartarotti-Via Carducci",alim:"Da contatore dedicato",quadro:"Quadro in Via Tartarotti"},
+{id:46,lat:45.888028,lng:11.043681,nome:"Piazza D.Chiesa",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2023",pos:"Piazza D.Chiesa",alim:"Da contatore dedicato",quadro:"Quadro in Piazza D.Chiesa"},
+{id:47,lat:45.887003,lng:11.036942,nome:"Halbherr-Cavour",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2024",pos:"Incrocio Via Cavour",alim:"Da contatore dedicato",quadro:"Quadro incrocio Cavour-Halbherr"},
+{id:48,lat:45.887294,lng:11.036767,nome:"Saibanti Cavour",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2024",pos:"Incrocio Via Cavour",alim:"Da contatore dedicato",quadro:"Quadro incrocio Cavour-Halbherr"},
+{id:49,lat:45.887067,lng:11.037461,nome:"Cavour dir. Statale",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2024",pos:"Incrocio Via Cavour",alim:"Da contatore dedicato",quadro:"Quadro incrocio Cavour-Halbherr"},
+{id:50,lat:45.887039,lng:11.036667,nome:"Cavour dir. P.Podestà",tipo:"Tlc Fissa",modello:"Avigilon 4.0C-H5A-BO1-IR 4MPX",conn:"F.O Comune",anno:"2024",pos:"Incrocio Via Cavour",alim:"Da contatore dedicato",quadro:"Quadro incrocio Cavour-Halbherr"},
+{id:51,lat:45.853269,lng:11.034719,nome:"Baita Alpini (LTE+PV)",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"VPN SU ROUTER LTE",anno:"2024",pos:"Strada ingresso baita Alpini Lizzanella",alim:"Da pannello PV + batteria",quadro:"Quadro su palo IP"},
+{id:52,lat:45.890342,lng:11.043136,nome:"Piazza Loreto",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"VPN SU ROUTER LTE",anno:"2023",pos:"Piazza Loreto ingresso Chiesa",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:53,lat:45.854558,lng:11.016797,nome:"Lavini-Marco",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"VPN SU ROUTER LTE",anno:"2024",pos:"SS12",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:54,lat:45.877564,lng:11.03425,nome:"Parco Istria 1",tipo:"Tlc Fissa",modello:"Telecamera Bullet IP 2MP",conn:"F.O Comune",anno:"2022",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Locale bagni parco"},
+{id:55,lat:45.877789,lng:11.033756,nome:"Parco Istria 2",tipo:"Tlc Fissa",modello:"Telecamera Bullet IP 2MP",conn:"F.O Comune",anno:"2022",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Locale bagni parco"},
+{id:56,lat:45.877433,lng:11.034247,nome:"Parco Istria 3",tipo:"Tlc Fissa",modello:"Telecamera Bullet IP 2MP",conn:"F.O Comune",anno:"2022",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Locale bagni parco"},
+{id:60,lat:45.877375,lng:11.033967,nome:"Parco Ex Ferrari Benacense",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2025",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Locale bagni parco"},
+{id:61,lat:45.902053,lng:11.041797,nome:"Beslan ingresso",tipo:"Tlc Fissa",modello:"Safire SF-IPCV798ZAWH-8 8MP",conn:"F.O Comune",anno:"2023",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Quadro interno parco"},
+{id:62,lat:45.902031,lng:11.042092,nome:"Beslan campo",tipo:"Tlc Fissa",modello:"Safire SF-IPCV798ZAWH-8 8MP",conn:"F.O Comune",anno:"2023",pos:"Vista interno parco",alim:"Da contatore dedicato",quadro:"Quadro interno parco"},
+{id:64,lat:45.843369,lng:11.006883,nome:"Parco Ex De Bellat (mobile)",tipo:"Tlc Fissa",modello:"Axis Q1798-LE 4K",conn:"VPN SU ROUTER LTE",anno:"2023",pos:"Via dei Fossi",alim:"Da linea palo IP + batteria",quadro:"Quadro su palo IP"},
+{id:65,lat:45.885536,lng:11.039119,nome:"Parco alla Pista",tipo:"Tlc Fissa",modello:"Axis Q1798-LE 4K",conn:"VPN SU ROUTER LTE",anno:"2024",pos:"Via Dante",alim:"Da quadro esistente",quadro:"Quadro su palo IP"},
+{id:69,lat:45.876878,lng:11.032058,nome:"Rotatoria SS12 Benacense",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"F.O Comune",anno:"2025",pos:"Rotatoria Via Benacense",alim:"Da contatore dedicato",quadro:"Quadro su palo telecamera"},
+{id:70,lat:45.873058,lng:11.031369,nome:"Rotatoria SS240 C.so Verona",tipo:"Tlc Multisensor",modello:"Avigilon 32C-H4A-4MH-360 4x4k",conn:"F.O Comune",anno:"2025",pos:"Rotatoria SS240 Corso Verona",alim:"Da contatore dedicato",quadro:"Quadro angolo Roadhouse"},
+{id:71,lat:45.880758,lng:11.031828,nome:"Rotatoria SS12 Caserma VVF",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"RADIO TNDIGIT",anno:"2025",pos:"Rotatoria SS12 Caserma VVF",alim:"Da contatore dedicato",quadro:"Quadro cancello caserma"},
+{id:72,lat:45.900128,lng:11.041972,nome:"Viale Trento dir. Nord",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2025",pos:"Viale Trento",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:73,lat:45.900121,lng:11.041977,nome:"Viale Trento dir. Sud",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2025",pos:"Viale Trento",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:75,lat:45.885078,lng:11.020192,nome:"Parch. Fedrigotti (B.Sacco)",tipo:"Tlc Fissa",modello:"Avigilon 8.0C-H5A-BO1-IR 4k",conn:"F.O Comune",anno:"2025",pos:"Via Fedrigotti",alim:"Da quadro esistente",quadro:"Quadro su palo IP"},
+{id:76,lat:45.889469,lng:11.044683,nome:"Via Rialto-Valbusa Grande",tipo:"Tlc Multisensor",modello:"Avigilon 24C-H4A-3MH-180 3x4k",conn:"VPN SU ROUTER LTE",anno:"2025",pos:"Via Rialto-Via Valbusa Grande",alim:"Da contatore dedicato",quadro:"Quadro a fianco bar"},
+{id:77,lat:45.873594,lng:11.029878,nome:"Parco Marangoni ingr. Benacense",tipo:"Tlc Fissa",modello:"Hikvision DS-2CD2686G2-IZS 4k",conn:"Ponte radio SS240",anno:"2024",pos:"Ingresso Benacense",alim:"Da quadro esistente",quadro:"Quadro interno parco zona bassa"},
+{id:78,lat:45.8733,lng:11.030489,nome:"Parco Marangoni ingr. Via Garda",tipo:"Tlc Fissa",modello:"Hikvision DS-2CD2686G2-IZS 4k",conn:"Ponte radio SS240",anno:"2024",pos:"Ingresso Via del Garda",alim:"Da quadro esistente",quadro:"Quadro interno parco zona bassa"},
+{id:79,lat:45.908206,lng:11.040533,nome:"S.Ilario dir. Sud (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2013",pos:"Direzione sud",alim:"Da contatore dedicato",quadro:"Quadro su palo semaforico"},
+{id:80,lat:45.9081,lng:11.040628,nome:"S.Ilario dir. Nord (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega Smart",conn:"F.O Comune",anno:"2023",pos:"Direzione Nord",alim:"Da contatore dedicato",quadro:"Quadro su palo semaforico"},
+{id:81,lat:45.890964,lng:11.035161,nome:"Ple Orsi PMV (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2023",pos:"Direzione C.so Rosmini",alim:"Da contatore dedicato",quadro:"Quadro Via Sighele"},
+{id:82,lat:45.886781,lng:11.045461,nome:"Palazzo Comoro (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2013",pos:"Dir. P.zza Podestà - via Bertolini",alim:"Da quadro Palazzo Comoro",quadro:"Rack Palazzo Comoro"},
+{id:83,lat:45.872192,lng:11.019903,nome:"Rotatoria SS240 (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2013",pos:"Direzione sud",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:84,lat:45.890856,lng:11.034364,nome:"Ple Orsi dir. SUD (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2013",pos:"Direzione sud",alim:"Da utenza sottopasso",quadro:"Rack locale tecnico sottopasso"},
+{id:85,lat:45.891308,lng:11.034447,nome:"Ple Orsi dir. NORD (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"F.O Comune",anno:"2013",pos:"Direzione Nord",alim:"Da utenza sottopasso",quadro:"Rack locale tecnico sottopasso"},
+{id:86,lat:45.862056,lng:11.002436,nome:"Mori stazione (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega 2HD",conn:"RADIO TNDIGIT",anno:"2013",pos:"Direzione Nord",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:88,lat:45.862819,lng:11.027361,nome:"RoverCenter IN (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega Smart",conn:"RADIO TNDIGIT",anno:"2023",pos:"Direzione Sud",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:89,lat:45.863122,lng:11.027375,nome:"RoverCenter OUT (LPR)",tipo:"Lettura targhe",modello:"Tattile Vega III-DT",conn:"RADIO TNDIGIT",anno:"2014",pos:"Direzione Nord",alim:"Da contatore dedicato",quadro:"Quadro su palo semaforico"},
+{id:91,lat:45.891044,lng:11.044647,nome:"Viale dei Colli (LPR)",tipo:"Lettura targhe",modello:"TS CAM 5MPX",conn:"F.O Comune",anno:"2023",pos:"Entrambe le direzioni",alim:"Da contatore dedicato",quadro:"Quadro su palo IP"},
+{id:92,lat:45.884492,lng:11.017625,nome:"Ponte Via Libertà (LPR)",tipo:"Lettura targhe",modello:"TS CAM 5MPX",conn:"RADIO TNDIGIT",anno:"2023",pos:"Entrambe le direzioni",alim:"Da contatore dedicato",quadro:"Quadro Via del Porto"},
+{id:93,lat:45.897719,lng:11.034956,nome:"SS12 Via Parteli (LPR)",tipo:"Lettura targhe",modello:"TS CAM 5MPX",conn:"RAME CAT6",anno:"2025",pos:"Direzione Sud",alim:"Quadro CED comando PL",quadro:"Quadro CED comando PL"},
+];
+
+const colorMap={"Tlc Fissa":"#2E8BF7","Tlc DOME":"#00C48C","Tlc Multisensor":"#FFB020","Lettura targhe":"#FF4D4F"};
+const defaultColor="#8899AB";
+let markers=[];
+let map;
+
+function getColor(tipo){return colorMap[tipo]||defaultColor}
+function getConnBadge(conn){
+  if(conn.includes("LTE"))return'<span class="popup-badge badge-lte">LTE</span>';
+  if(conn.includes("F.O"))return'<span class="popup-badge badge-fo">Fibra Ottica</span>';
+  if(conn.includes("RADIO"))return'<span class="popup-badge badge-radio">Radio</span>';
+  return'<span class="popup-badge" style="background:rgba(136,153,171,0.15);color:#8899AB">'+conn+'</span>';
+}
+function getTipoBadge(tipo){
+  const cls=tipo==="Tlc Fissa"?"badge-fissa":tipo==="Tlc DOME"?"badge-dome":tipo==="Tlc Multisensor"?"badge-multi":tipo==="Lettura targhe"?"badge-lpr":"";
+  return'<span class="popup-badge '+cls+'">'+tipo+'</span>';
+}
+
+function createPopup(c){
+  return`<div class="popup-id">ID ${c.id}</div>
+<div class="popup-title">${c.nome}</div>
+<div class="popup-row"><span class="popup-label">Tipo</span><span class="popup-value">${getTipoBadge(c.tipo)}</span></div>
+<div class="popup-row"><span class="popup-label">Modello</span><span class="popup-value">${c.modello}</span></div>
+<div class="popup-row"><span class="popup-label">Connettività</span><span class="popup-value">${getConnBadge(c.conn)}</span></div>
+<div class="popup-row"><span class="popup-label">Posizione</span><span class="popup-value">${c.pos}</span></div>
+<div class="popup-row"><span class="popup-label">Alimentazione</span><span class="popup-value">${c.alim}</span></div>
+<div class="popup-row"><span class="popup-label">Quadro rif.</span><span class="popup-value">${c.quadro}</span></div>
+<div class="popup-row"><span class="popup-label">Anno</span><span class="popup-value">${c.anno||'N/D'}</span></div>`;
+}
+
+function initMap(){
+  map=L.map('map',{zoomControl:true}).setView([45.8880,11.0370],14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'© OpenStreetMap contributors',maxZoom:19
+  }).addTo(map);
+  map.zoomControl.setPosition('bottomright');
+  setTimeout(()=>map.invalidateSize(),100);
+  renderMarkers();
+}
+
+function renderMarkers(){
+  markers.forEach(m=>map.removeLayer(m));
+  markers=[];
+  const tipo=document.getElementById('filterTipo').value;
+  const conn=document.getElementById('filterConn').value;
+  const search=document.getElementById('searchBox').value.toLowerCase();
+  let count=0;
+  CAMERAS.forEach(c=>{
+    if(tipo!=="all"&&c.tipo!==tipo)return;
+    if(conn!=="all"&&!c.conn.includes(conn))return;
+    if(search&&!c.nome.toLowerCase().includes(search)&&!c.pos.toLowerCase().includes(search)&&!c.modello.toLowerCase().includes(search))return;
+    const color=getColor(c.tipo);
+    const icon=L.divIcon({
+      className:'',
+      html:`<div style="width:16px;height:16px;border-radius:50%;background:${color};border:2.5px solid #fff;box-shadow:0 0 8px ${color}88,0 2px 4px rgba(0,0,0,0.3);"></div>`,
+      iconSize:[16,16],iconAnchor:[8,8]
+    });
+    const m=L.marker([c.lat,c.lng],{icon}).addTo(map);
+    m.bindPopup(createPopup(c),{maxWidth:300});
+    markers.push(m);
+    count++;
+  });
+  document.getElementById('countVisible').textContent=count;
+}
+
+function applyFilters(){renderMarkers()}
+window.onload=initMap;
+</script>
+</body>
+</html>
